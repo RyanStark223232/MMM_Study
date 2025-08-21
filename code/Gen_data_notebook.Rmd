@@ -1,0 +1,182 @@
+---
+title: "Generate_MMM_data"
+author: "Geoffrey Wong"
+date: "2025-08-12"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(siMMMulator)
+```
+
+# STEP 0: Define Simulation Parameters
+
+This function sets up the core simulation settings including channels,
+simulation length, conversion rates, and revenue per conversion.
+
+```{r}
+simulation_params <- step_0_define_basic_parameters(
+  years = 3,  # Simulate data for 3 years
+  channels_impressions = c("facebook", "tv"),  # Channels where you buy impressions
+  channels_clicks = c("search"),               # Channels where you buy clicks
+  frequency_of_campaigns = 7,                  # Run a campaign every 7 days (weekly)
+  true_cvr = c(0.02, 0.01, 0.05),              # True conversion rates: facebook, tv, search
+  revenue_per_conv = 200,                      # Revenue per conversion
+  start_date = "2020/01/01"                    # Start date of the simulation
+)
+```
+
+
+# STEP 1: Simulate Baseline (Non-Ad-Driven) Sales
+
+Simulates natural sales using seasonal trends, noise, and growth.
+
+```{r pressure, echo=FALSE}
+baseline_sales_df <- step_1_create_baseline(
+  my_variables = simulation_params,
+  base_p = 10000,             # Starting daily baseline sales
+  trend_p = 1.8,              # Sales grow 80% over 3 years
+  temp_var = 8,               # Strength of seasonal sine wave (e.g., monthly effect)
+  temp_coef_mean = 50000,     # Avg importance of seasonality in driving sales
+  temp_coef_sd = 5000,        # Variability in that importance
+  error_std = 100             # Random noise (larger = more fluctuation)
+)
+```
+
+
+# STEP 2: Simulate Ad Spend per Campaign and Channel
+
+Randomizes campaign-level spend across channels within bounds.
+
+```{r}
+campaign_spend_df <- step_2_ads_spend(
+  my_variables = simulation_params,
+  campaign_spend_mean = 329000,                # Average total spend per campaign
+  campaign_spend_std = 100000,                 # Spread around that average
+  max_min_proportion_on_each_channel = c(
+    0.45, 0.55,  # facebook gets 45–55% of the spend
+    0.1, 0.15    # tv gets 10–15%
+    # search gets the remaining amount
+  )
+)
+```
+
+
+# STEP 3: Generate Media Metrics (Impressions / Clicks)
+
+Converts spend to impressions or clicks based on cost per metric.
+
+```{r}
+media_metrics_df <- step_3_generate_media(
+  my_variables = simulation_params,
+  df_ads_step2 = campaign_spend_df,
+  true_cpm = c(2, 20, NA),                 # Cost per 1000 impressions: facebook, tv
+  true_cpc = c(NA, NA, 0.25),              # Cost per click: search
+  mean_noisy_cpm_cpc = c(1, 0.05, 0.01),   # Noise added to CPM/CPC
+  std_noisy_cpm_cpc = c(0.01, 0.15, 0.01)  # Noise standard deviation
+)
+```
+
+
+# STEP 4: Add Noise to Conversion Rates
+
+Simulates real-world variability in CVR per campaign.
+
+```{r}
+noisy_cvr_df <- step_4_generate_cvr(
+  my_variables = simulation_params,
+  df_ads_step3 = media_metrics_df,
+  mean_noisy_cvr = c(0.0002, 0.0005, 0.001),   # Bias added to true CVR (e.g., from targeting)
+  std_noisy_cvr = c(0.001, 0.002, 0.006)       # Std deviation around each CVR
+)
+```
+
+# STEP 5: Pivot Data for MMM Modeling
+
+Transforms long format to wide format for modeling (each channel as a column).
+Simulates memory/lagged effect of media (how long its impact lasts).
+Models saturation — the more you spend, the less efficient each dollar becomes.
+
+
+```{r}
+mmm_df_step5a <- step_5a_pivot_to_mmm_format(
+  my_variables = simulation_params,
+  df_ads_step4 = noisy_cvr_df
+)
+mmm_df_step5b <- step_5b_decay(
+  my_variables = simulation_params,
+  df_ads_step5a_before_mmm = mmm_df_step5a,
+  true_lambda_decay = c(0.1, 0.2, 0.15)  # decay rates for facebook, tv, search
+)
+mmm_df_step5c <- step_5c_diminishing_returns(
+  my_variables = simulation_params,
+  df_ads_step5b  = mmm_df_step5b,
+  alpha_saturation = c(4, 3, 2),         # Curve sharpness
+  gamma_saturation = c(0.2, 0.3, 0.4)    # Saturation thresholds
+)
+```
+
+
+# STEP 6: Simulate Final Conversions (Ad-driven)
+
+Calculates final ad-attributed conversions based on transformed media.
+
+
+```{r}
+conversion_df <- step_6_calculating_conversions(
+  my_variables = simulation_params,
+  df_ads_step5c  = mmm_df_step5c
+)
+```
+
+
+# STEP 7: Merge with Baseline Sales
+
+Combines ad-driven and baseline sales into one dataset.
+
+```{r}
+full_sales_df <- step_7_expanded_df(
+  my_variables = simulation_params,
+  df_ads_step6  = conversion_df,
+  df_baseline  = baseline_sales_df
+)
+```
+
+
+# STEP 8: Calculate ROI per Channel
+
+Computes return on investment (ROI) for each media channel.
+
+```{r}
+roi_results <- step_8_calculate_roi(
+  my_variables = simulation_params,
+  df_ads_step7 = full_sales_df
+)
+```
+
+# STEP 9: Final Output
+
+```{r}
+final_outputs <- step_9_final_df(
+  my_variables = simulation_params,
+  df_ads_step7  = full_sales_df
+)
+```
+
+# STEP 10: Show and Output Data
+
+```{r}
+# Inspect results
+final_output_summary <- final_outputs[[1]]  # Channel-level summary
+final_output_weekly_data <- final_outputs[[2]]  # weekly dataset
+
+write.csv(final_output_summary, "daily_sim_data.csv", row.names = FALSE)
+write.csv(final_output_weekly_data, "weekly_sim_data.csv", row.names = FALSE)
+
+# View output
+head(final_output_summary)
+head(final_output_weekly_data)
+```
+

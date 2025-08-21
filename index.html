@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Marketing Mix Modeling Project</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 2em;
+            background-color: #f9f9f9;
+        }
+        h1 {
+            color: #2c3e50;
+        }
+        a {
+            color: #2980b9;
+        }
+        code {
+            background: #eaeaea;
+            padding: 2px 4px;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Marketing Mix Modeling (MMM) Project</h1>
+
+    <p>This project explores Marketing Mix Modeling (MMM) using synthetic data and real analysis frameworks.</p>
+
+    <h2>1. Dataset Generation with <code>siMMMulator</code></h2>
+    <p>We used the <code>siMMMulator</code> R package to generate synthetic marketing data for the MMM analysis.</p>
+    <p>The generated dataset includes the following columns:</p>
+    <pre>
+DATE          total_revenue    impressions_facebook    impressions_tv    clicks_search    spend_facebook    spend_tv    spend_search
+2020-01-01     28606207.88       7625127.89              290868.33         52278.92         22722.36          5859.52     13659.03
+2020-01-02     27348708.08       7625127.89              290868.33         52278.92         22722.36          5859.52     13659.03
+2020-01-03     20864111.35       7625127.89              290868.33         52278.92         22722.36          5859.52     13659.03
+2020-01-04     32306743.13       7625127.89              290868.33         52278.92         22722.36          5859.52     13659.03
+    </pre>
+    <p>View the notebook here: <a href="Gen_data_notebook.html">Dataset Generation Notebook</a></p>
+
+    <h2>2. MMM Analysis with Facebook's <code>Robyn</code></h2>
+    <p>We applied Facebook's <code>Robyn</code> tool for modeling. In the analysis, we estimated:</p>
+    <ul>
+        <li>Diminishing returns using <code>alpha</code> and <code>gamma</code></li>
+        <li>Adstock effects using <code>theta</code></li>
+        <li>Return on Advertising Spend (ROAS)</li>
+        <li>Optimized budget allocation</li>
+    </ul>
+    <p>View the analysis here: <a href="Robyn_Analysis.html">Robyn MMM Analysis</a></p>
+
+    <h2>3. Conclusion</h2>
+    <p>The Robyn framework produced multiple candidate models, each providing a plausible explanation of media impact on revenue. Key takeaways include:</p>
+    <ul>
+        <li><strong>Multiple models:</strong> Due to regularization and non-linear transformations (adstock and saturation), Robyn returns several valid models instead of a single definitive one.</li>
+        <li><strong>Model variability:</strong> Some models suggest Facebook has the highest ROAS, while others indicate Search performs better — reflecting uncertainty in attribution.</li>
+        <li><strong>Interpretation needed:</strong> Human judgment, business context, and external experiments (e.g., lift tests) are critical to selecting the most believable model.</li>
+        <li><strong>Why this happens:</strong> The model fits two types of curves — one for carryover (adstock) and one for diminishing returns (saturation), making the estimation space complex and sometimes unstable.</li>
+    </ul>
+
+</body>
+</html>

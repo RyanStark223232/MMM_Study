@@ -1,0 +1,204 @@
+---
+title: "MMM_with_Robyn"
+author: "Geoffrey Wong"
+date: "2025-08-20"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE, fig.width=10)
+Sys.setenv(RETICULATE_PYTHON = "C:/Users/wongh/Documents/.virtualenvs/r-reticulate")
+
+library(reticulate)
+library(Robyn)
+py_config()
+```
+
+```{r cars}
+df <- read.csv("daily_sim_data.csv", stringsAsFactors = FALSE)
+df$DATE <- as.Date(df$DATE)
+
+head(df)
+summary(df)
+```
+
+## Including Plots
+
+```{r pressure, echo=FALSE}
+library(ggplot2)
+df$media_spend_total <- df$spend_facebook + df$spend_tv + df$spend_search
+
+ggplot(df, aes(x = DATE)) +
+  geom_line(aes(y = total_revenue), color = "steelblue", size = 1, alpha = 0.8) +
+  geom_line(aes(y = media_spend_total), color = "firebrick", size = 1, alpha = 0.8) +
+  labs(title = "Daily Revenue vs Total Media Spend",
+       y = "Amount", color = "Metric") +
+  theme_minimal()
+```
+
+# 3. Prophet Holidays (Context)
+
+```{r}
+data("dt_prophet_holidays")
+# Show available countries
+unique(dt_prophet_holidays$country)
+# Use your country as needed; default: "US"
+holidays <- dt_prophet_holidays
+```
+
+# 4. Robyn Input Specification
+
+```{r}
+InputCollect <- robyn_inputs(
+  dt_input = df,
+  dt_holidays = holidays,
+  date_var = "DATE",
+  dep_var = "total_revenue",
+  dep_var_type = "revenue",
+  prophet_vars = c("trend", "season", "holiday"),
+  prophet_country = "US",
+  context_vars = NULL,
+  paid_media_spends = c("spend_facebook", "spend_tv", "spend_search"),
+  paid_media_vars = NULL,
+  organic_vars = NULL,
+  factor_vars = NULL,
+  window_start = min(df$DATE),
+  window_end = max(df$DATE),
+  adstock = "geometric"
+)
+
+print(InputCollect)
+```
+```{r}
+hyper_names(adstock = InputCollect$adstock, all_media = InputCollect$all_media)
+
+hyperparameters <- list(
+  spend_facebook_alphas  = c(0.5, 6),
+  spend_facebook_gammas = c(0.3, 1),
+  spend_facebook_thetas = c(0, 0.8),
+
+  spend_tv_alphas = c(0.5, 5),
+  spend_tv_gammas = c(0.3, 1),
+  spend_tv_thetas = c(0, 0.8),
+
+  spend_search_alphas = c(0.5, 4),
+  spend_search_gammas = c(0.3, 1),
+  spend_search_thetas = c(0, 0.8),
+
+  train_size = c(0.5, 0.8)
+)
+
+InputCollect <- robyn_inputs(InputCollect = InputCollect, hyperparameters = hyperparameters)
+```
+
+```{r, results='hide'}
+OutputModels <- robyn_run(
+  InputCollect = InputCollect,
+  iterations = 2000,
+  trials = 5,
+  ts_validation = FALSE
+)
+```
+```{r}
+OutputModels$convergence$moo_distrb_plot
+OutputModels$convergence$moo_cloud_plot
+```
+
+*Explanation*: This visualization shows how effectively curve fitting performs in Nevergrad — a higher concentration of dots in the bottom-left corner indicates better results. 
+
+```{r, results='hide'}
+OutputCollect <- robyn_outputs(
+  InputCollect,
+  OutputModels,
+  pareto_fronts = "auto",
+  export = TRUE
+)
+print(OutputCollect)
+
+```
+
+```{r}
+solutions <- OutputCollect$allSolutions # pick based on one-pagers or convergence
+select_model <- solutions[length(solutions)]
+print(select_model)
+
+ExportedModel <- robyn_write(InputCollect, OutputCollect, select_model)
+print(ExportedModel)
+```
+
+![Estimated Alpha Gamme for Michaelis–Menten function](C:/Users/wongh/git/MMM/Robyn_202508202106_init/hypersampling.png)
+*Explanation*: Estimated alpha and gamma values for the Michaelis–Menten function. Since the data is simulated, the true values are known: Facebook has an alpha of 4 and gamma of 0.2, TV has an alpha of 3 and gamma of 0.3, and Search has an alpha of 2 and gamma of 0.4.
+
+```{r}
+myOnePager <- robyn_onepagers(InputCollect, OutputCollect, select_model, export = FALSE)
+
+myOnePager[[select_model]]$patches$plots
+```
+
+```{r}
+AllocatorCollect <- robyn_allocator(
+  InputCollect = InputCollect,
+  OutputCollect = OutputCollect,
+  select_model = select_model,
+  scenario = "target_efficiency"
+)
+```
+![Optimized for Target Efficiency](C:/Users/wongh/git/MMM/Robyn_202508202106_init/5_182_1_reallocated_target_roas.png)
+
+*Explanation*: I went with the default settings to simulate the ROA target — and surprise, surprise, since Robyn and siMMMulator are Facebook’s brainchildren, it’s almost like they rigged the game to make Facebook look like the MVP of advertising!
+
+```{r, out.width = '100%'}
+Response <- robyn_response(
+  InputCollect = InputCollect,
+  OutputCollect = OutputCollect,
+  select_model = select_model,
+  metric_name = "spend_facebook"
+)
+print(Response$plot)
+
+Response <- robyn_response(
+  InputCollect = InputCollect,
+  OutputCollect = OutputCollect,
+  select_model = select_model,
+  metric_name = "spend_search"
+)
+print(Response$plot)
+
+Response <- robyn_response(
+  InputCollect = InputCollect,
+  OutputCollect = OutputCollect,
+  select_model = select_model,
+  metric_name = "spend_tv"
+)
+print(Response$plot)
+```
+
+```{r}
+Spend1 <- 80000
+Response1 <- robyn_response(
+  InputCollect = InputCollect,
+  OutputCollect = OutputCollect,
+  select_model = select_model,
+  metric_name = "spend_tv",
+  metric_value = Spend1, # total budget for date_range
+  date_range = "last_10" # last two periods
+)
+Response1$plot
+```
+
+```{r}
+
+Spend2 <- Spend1 + 100
+Response2 <- robyn_response(
+  InputCollect = InputCollect,
+  OutputCollect = OutputCollect,
+  select_model = select_model,
+  metric_name = "spend_tv",
+  metric_value = Spend2,
+  date_range = "last_10"
+)
+# ROAS for the 100$ from Spend1 level
+
+(Response2$sim_mean_response - Response1$sim_mean_response) /
+  (Response2$sim_mean_spend - Response1$sim_mean_spend)
+```
